@@ -24,23 +24,24 @@ jobs:
 
       - name: Extract Project
         run: |
-          mkdir android-project
+          mkdir -p android-project
           unzip -q Aminos-GitHub-Upload.zip -d android-project
 
       - name: Locate Gradle Project
         run: |
           GRADLE_FILE=$(find android-project -name gradlew -type f | head -n 1)
           if [ -z "$GRADLE_FILE" ]; then
-            echo "gradlew not found"
+            echo "ERROR: gradlew not found"
             exit 1
           fi
-          echo "PROJECT_DIR=$(dirname "$GRADLE_FILE")" >> $GITHUB_ENV
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           chmod +x "$GRADLE_FILE"
 
-      - name: Prepare Debug Keystore
+      - name: Generate Debug Keystore
         run: |
           keytool -genkeypair -v \
-            -keystore "$PROJECT_DIR/debug.keystore" \
+            -keystore "$GITHUB_WORKSPACE/android-project/debug.keystore" \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
@@ -48,6 +49,13 @@ jobs:
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
+
+          mkdir -p "$PROJECT_DIR"
+          if [ "$PROJECT_DIR" != "android-project" ]; then
+            cp android-project/debug.keystore "$PROJECT_DIR/debug.keystore"
+          fi
+
+          ls -l android-project/debug.keystore
 
       - name: Build APK
         run: |
