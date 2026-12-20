@@ -5,11 +5,15 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'Aminos-GitHub-Upload.zip'
+      - 'project.zip'
       - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -20,51 +24,105 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK Packages
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-34" \
+            "platforms;android-35" \
+            "platforms;android-36" \
+            "build-tools;34.0.0" \
+            "build-tools;35.0.0" \
+            "build-tools;36.0.0"
+
+      - name: Check ZIP File
+        run: |
+          if [ ! -f project.zip ]; then
+            echo "ERROR: project.zip not found!"
+            ls -la
+            exit 1
+          fi
+          echo "ZIP file found successfully"
+          unzip -t project.zip
 
       - name: Extract Project
         run: |
-          mkdir -p android-project
-          unzip -q Aminos-GitHub-Upload.zip -d android-project
+          mkdir -p extracted
+          unzip -q project.zip -d extracted
+          echo "Project extracted successfully"
+          find extracted -maxdepth 4 -type f \
+            \( -name "settings.gradle" -o -name "settings.gradle.kts" \)
 
       - name: Locate Gradle Project
+        id: locate
         run: |
-          GRADLE_FILE=$(find android-project -name gradlew -type f | head -n 1)
-          if [ -z "$GRADLE_FILE" ]; then
-            echo "ERROR: gradlew not found"
+          PROJECT_FILE=$(find "$GITHUB_WORKSPACE/extracted" \
+            -type f \
+            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
+            -print -quit)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: Gradle project not found!"
+            find extracted -maxdepth 4 -type f
             exit 1
           fi
-          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          chmod +x "$GRADLE_FILE"
+          echo "Found project: $PROJECT_DIR"
 
-      - name: Generate Debug Keystore
+      - name: Create Debug Keystore
         run: |
-          keytool -genkeypair -v \
-            -keystore "$GITHUB_WORKSPACE/android-project/debug.keystore" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          cd "$PROJECT_DIR"
 
-          mkdir -p "$PROJECT_DIR"
-          if [ "$PROJECT_DIR" != "android-project" ]; then
-            cp android-project/debug.keystore "$PROJECT_DIR/debug.keystore"
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair \
+              -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-          ls -l android-project/debug.keystore
+          ls -l debug.keystore
 
       - name: Build APK
         run: |
           cd "$PROJECT_DIR"
-          ./gradlew assembleDebug --no-daemon
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Find APK
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/apk-output"
+
+          find "$PROJECT_DIR" \
+            -type f \
+            -name "*.apk" \
+            -path "*/build/outputs/apk/*" \
+            -exec cp {} "$GITHUB_WORKSPACE/apk-output/" \;
+
+          if [ -z "$(ls -A "$GITHUB_WORKSPACE/apk-output")" ]; then
+            echo "ERROR: APK was not generated!"
+            exit 1
+          fi
+
+          ls -lh "$GITHUB_WORKSPACE/apk-output"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Aminos-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          path: apk-output/*.apk
           if-no-files-found: error
+          retention-days: 14
