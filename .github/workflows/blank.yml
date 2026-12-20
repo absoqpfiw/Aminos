@@ -1,11 +1,11 @@
 
-name: Build Madar APK
+name: Build Aminos APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'Madar-Android-clean.zip'
+      - 'Aminos-GitHub-Upload.zip'
       - '.github/workflows/build-apk.yml'
 
 jobs:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -22,30 +22,30 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Extract project
+      - name: Extract Project
         run: |
-          unzip -q Madar-Android-clean.zip -d android-project
-          cd android-project
-          chmod +x gradlew
-          keytool -genkeypair -v \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          mkdir android-project
+          unzip -q Aminos-GitHub-Upload.zip -d android-project
+          find android-project -name gradlew -type f
+
+      - name: Locate Gradle Project
+        run: |
+          GRADLE_FILE=$(find android-project -name gradlew -type f | head -n 1)
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "ERROR: gradlew not found"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$GRADLE_FILE")" >> $GITHUB_ENV
+          chmod +x "$GRADLE_FILE"
 
       - name: Build APK
-        working-directory: android-project
-        run: ./gradlew --no-daemon assembleDebug
+        run: |
+          cd "$PROJECT_DIR"
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Madar-APK
-          path: android-project/app/build/outputs/apk/debug/app-debug.apk
+          name: Aminos-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
