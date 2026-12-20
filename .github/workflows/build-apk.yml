@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build Aminos Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -27,13 +27,13 @@ jobs:
           java-version: '17'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
       - name: Install Android SDK Packages
         run: |
-          yes | sdkmanager --licenses || true
           sdkmanager --install \
-            "platform-tools" \
             "platforms;android-34" \
             "platforms;android-35" \
             "platforms;android-36" \
@@ -41,14 +41,13 @@ jobs:
             "build-tools;35.0.0" \
             "build-tools;36.0.0"
 
-      - name: Check ZIP File
+      - name: Check Project ZIP
         run: |
           if [ ! -f project.zip ]; then
-            echo "ERROR: project.zip not found!"
+            echo "ERROR: project.zip not found"
             ls -la
             exit 1
           fi
-          echo "ZIP file found successfully"
           unzip -t project.zip
 
       - name: Extract Project
@@ -56,45 +55,37 @@ jobs:
           mkdir -p extracted
           unzip -q project.zip -d extracted
           echo "Project extracted successfully"
-          find extracted -maxdepth 4 -type f \
-            \( -name "settings.gradle" -o -name "settings.gradle.kts" \)
 
       - name: Locate Gradle Project
-        id: locate
         run: |
           PROJECT_FILE=$(find "$GITHUB_WORKSPACE/extracted" \
             -type f \
-            \( -name "settings.gradle" -o -name "settings.gradle.kts" \) \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
             -print -quit)
 
           if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: Gradle project not found!"
-            find extracted -maxdepth 4 -type f
+            echo "ERROR: Gradle project not found"
+            find extracted -maxdepth 5 -type f
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found project: $PROJECT_DIR"
+          echo "Found: $PROJECT_DIR"
 
       - name: Create Debug Keystore
         run: |
           cd "$PROJECT_DIR"
 
-          if [ ! -f debug.keystore ]; then
-            keytool -genkeypair \
-              -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
-          ls -l debug.keystore
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Build APK
         run: |
@@ -102,24 +93,24 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Find APK
+      - name: Collect APK
         run: |
-          mkdir -p "$GITHUB_WORKSPACE/apk-output"
+          mkdir -p apk-output
 
           find "$PROJECT_DIR" \
             -type f \
             -name "*.apk" \
             -path "*/build/outputs/apk/*" \
-            -exec cp {} "$GITHUB_WORKSPACE/apk-output/" \;
+            -exec cp {} apk-output/ \;
 
-          if [ -z "$(ls -A "$GITHUB_WORKSPACE/apk-output")" ]; then
-            echo "ERROR: APK was not generated!"
+          if [ -z "$(ls -A apk-output)" ]; then
+            echo "ERROR: APK not found"
             exit 1
           fi
 
-          ls -lh "$GITHUB_WORKSPACE/apk-output"
+          ls -lh apk-output
 
-      - name: Upload APK
+      - name: Upload Aminos APK
         uses: actions/upload-artifact@v4
         with:
           name: Aminos-APK
